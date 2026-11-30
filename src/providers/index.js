@@ -1,10 +1,12 @@
 const smeapi = require('./smeapi');
 const cheapdatahub = require('./cheapdatahub');
+const vtpass = require('./vtpass');
+const paybeta = require('./paybeta');
 const settings = require('../repositories/settings');
 const { optional } = require('../config/env');
 const { SERVICES } = require('./contract');
 
-const ADAPTERS = Object.assign(Object.create(null), { smeapi, cheapdatahub });
+const ADAPTERS = Object.assign(Object.create(null), { smeapi, cheapdatahub, vtpass, paybeta });
 
 const SETTINGS_DOC = 'providers';
 const CACHE_TTL_MS = 60000;

@@ -56,7 +56,7 @@ const key = (v) => String(v ?? '').trim().toLowerCase();
 // importing providers/index.js here would pull settings and mongo into a
 // module that is otherwise a pure mapping layer. tests/presenters/admin.test.js
 // asserts this list against providers.available, so the two cannot drift.
-const PROVIDER_NAMES = new Set(['smeapi', 'cheapdatahub']);
+const PROVIDER_NAMES = new Set(['smeapi', 'cheapdatahub', 'vtpass', 'paybeta']);
 
 const providerName = (v) => {
   const name = String(v ?? '').trim().toLowerCase();
@@ -70,13 +70,17 @@ const ADMIN_COLLECTIONS = {
   networks: {
     collection: 'NETWORKS',
     required: ['name'],
-    requiresOneOf: [['smeapiNetworkId'], ['cheapdatahubNetworkId']],
+    requiresOneOf: [['smeapiNetworkId'], ['cheapdatahubNetworkId'], ['vtpassAirtimeServiceId'], ['vtpassDataServiceId'], ['paybetaAirtimeService'], ['paybetaDataService']],
     present: (d) => ({
       id: d.docid,
       name: d.name ?? null,
       logo: d.img ?? null,
       smeapiNetworkId: d.smeapiNetworkId ?? null,
       cheapdatahubNetworkId: d.cheapdatahubNetworkId ?? null,
+      vtpassAirtimeServiceId: d.vtpassAirtimeServiceId ?? null,
+      vtpassDataServiceId: d.vtpassDataServiceId ?? null,
+      paybetaAirtimeService: d.paybetaAirtimeService ?? null,
+      paybetaDataService: d.paybetaDataService ?? null,
       active: isActive(d),
     }),
     toStored: (b) => ({
@@ -84,6 +88,10 @@ const ADMIN_COLLECTIONS = {
       img: b.logo ?? null,
       smeapiNetworkId: num(b.smeapiNetworkId, 'smeapiNetworkId', { min: 1 }),
       cheapdatahubNetworkId: num(b.cheapdatahubNetworkId, 'cheapdatahubNetworkId', { min: 1 }),
+      vtpassAirtimeServiceId: text(b.vtpassAirtimeServiceId),
+      vtpassDataServiceId: text(b.vtpassDataServiceId),
+      paybetaAirtimeService: text(b.paybetaAirtimeService),
+      paybetaDataService: text(b.paybetaDataService),
       active: activeOf(b),
     }),
   },
@@ -91,7 +99,7 @@ const ADMIN_COLLECTIONS = {
   'data-plans': {
     collection: 'DATAPACKS',
     required: ['network', 'amount'],
-    requiresOneOf: [['smeapiDataPlanId'], ['cheapdatahubBundleId']],
+    requiresOneOf: [['smeapiDataPlanId'], ['cheapdatahubBundleId'], ['vtpassVariationCode'], ['paybetaPackageCode']],
     present: (d) => ({
       id: d.docid,
       network: d.Network ?? null,
@@ -101,6 +109,8 @@ const ADMIN_COLLECTIONS = {
       amount: parsePrice(d.Amount),
       smeapiDataPlanId: d.smeapiDataPlanId ?? null,
       cheapdatahubBundleId: d.cheapdatahubBundleId ?? null,
+      vtpassVariationCode: d.vtpassVariationCode ?? null,
+      paybetaPackageCode: d.paybetaPackageCode ?? null,
       active: isActive(d),
     }),
     toStored: (b) => ({
@@ -111,6 +121,8 @@ const ADMIN_COLLECTIONS = {
       Amount: formatNairaAmount(b.amount),
       smeapiDataPlanId: num(b.smeapiDataPlanId, 'smeapiDataPlanId', { min: 1 }),
       cheapdatahubBundleId: num(b.cheapdatahubBundleId, 'cheapdatahubBundleId', { min: 1 }),
+      vtpassVariationCode: text(b.vtpassVariationCode),
+      paybetaPackageCode: text(b.paybetaPackageCode),
       active: activeOf(b),
     }),
   },
@@ -118,7 +130,7 @@ const ADMIN_COLLECTIONS = {
   cables: {
     collection: 'CABLES',
     required: ['name'],
-    requiresOneOf: [['smeapiCableProviderId'], ['cheapdatahubValidatePlanId']],
+    requiresOneOf: [['smeapiCableProviderId'], ['cheapdatahubValidatePlanId'], ['vtpassServiceId'], ['paybetaService']],
     present: (d) => ({
       id: d.docid,
       name: d.CableName ?? null,
@@ -127,6 +139,8 @@ const ADMIN_COLLECTIONS = {
       cableId: d.CableID ?? null,
       smeapiCableProviderId: d.smeapiCableProviderId ?? null,
       cheapdatahubValidatePlanId: d.cheapdatahubValidatePlanId ?? null,
+      vtpassServiceId: d.vtpassServiceId ?? null,
+      paybetaService: d.paybetaService ?? null,
       active: isActive(d),
     }),
     toStored: (b) => ({
@@ -135,6 +149,8 @@ const ADMIN_COLLECTIONS = {
       CableID: num(b.cableId, 'cableId', { min: 1 }),
       smeapiCableProviderId: num(b.smeapiCableProviderId, 'smeapiCableProviderId', { min: 1 }),
       cheapdatahubValidatePlanId: num(b.cheapdatahubValidatePlanId, 'cheapdatahubValidatePlanId', { min: 1 }),
+      vtpassServiceId: text(b.vtpassServiceId),
+      paybetaService: text(b.paybetaService),
       active: activeOf(b),
     }),
   },
@@ -145,7 +161,7 @@ const ADMIN_COLLECTIONS = {
   'cable-plans': {
     collection: 'CABLESPLAN',
     required: ['name', 'price', 'providerId'],
-    requiresOneOf: [['smeapiCablePlanId'], ['cheapdatahubPlanId']],
+    requiresOneOf: [['smeapiCablePlanId'], ['cheapdatahubPlanId'], ['vtpassVariationCode'], ['paybetaPackageCode']],
     present: (d, ctx = {}) => ({
       id: d.docid,
       name: d.CableplanName ?? null,
@@ -155,6 +171,8 @@ const ADMIN_COLLECTIONS = {
       providerId: ctx.providerId ?? null,
       smeapiCablePlanId: d.smeapiCablePlanId ?? null,
       cheapdatahubPlanId: d.cheapdatahubPlanId ?? null,
+      vtpassVariationCode: d.vtpassVariationCode ?? null,
+      paybetaPackageCode: d.paybetaPackageCode ?? null,
       active: isActive(d),
     }),
     toStored: (b, ctx = {}) => ({
@@ -164,6 +182,8 @@ const ADMIN_COLLECTIONS = {
       category: key(ctx.providerName),
       smeapiCablePlanId: num(b.smeapiCablePlanId, 'smeapiCablePlanId', { min: 1 }),
       cheapdatahubPlanId: num(b.cheapdatahubPlanId, 'cheapdatahubPlanId', { min: 1 }),
+      vtpassVariationCode: text(b.vtpassVariationCode),
+      paybetaPackageCode: text(b.paybetaPackageCode),
       active: activeOf(b),
     }),
   },
@@ -171,7 +191,7 @@ const ADMIN_COLLECTIONS = {
   electricity: {
     collection: 'ELECTRICITY',
     required: ['name'],
-    requiresOneOf: [['smeapiDiscoId'], ['cheapdatahubDiscoId']],
+    requiresOneOf: [['smeapiDiscoId'], ['cheapdatahubDiscoId'], ['vtpassServiceId'], ['paybetaService']],
     present: (d) => ({
       id: d.docid,
       name: d.Disconame ?? null,
@@ -180,6 +200,8 @@ const ADMIN_COLLECTIONS = {
       discoId: d.DiscoID ?? null,
       smeapiDiscoId: d.smeapiDiscoId ?? null,
       cheapdatahubDiscoId: d.cheapdatahubDiscoId ?? null,
+      vtpassServiceId: d.vtpassServiceId ?? null,
+      paybetaService: d.paybetaService ?? null,
       active: isActive(d),
     }),
     toStored: (b) => ({
@@ -188,6 +210,8 @@ const ADMIN_COLLECTIONS = {
       DiscoID: num(b.discoId, 'discoId', { min: 1 }),
       smeapiDiscoId: num(b.smeapiDiscoId, 'smeapiDiscoId', { min: 1 }),
       cheapdatahubDiscoId: num(b.cheapdatahubDiscoId, 'cheapdatahubDiscoId', { min: 1 }),
+      vtpassServiceId: text(b.vtpassServiceId),
+      paybetaService: text(b.paybetaService),
       active: activeOf(b),
     }),
   },
@@ -202,6 +226,8 @@ const ADMIN_COLLECTIONS = {
       logo: d.img ?? null,
       smeapiExamProviderId: d.smeapiExamProviderId ?? null,
       cheapdatahubProductId: d.cheapdatahubProductId ?? null,
+      vtpassServiceId: d.vtpassServiceId ?? null,
+      vtpassVariationCode: d.vtpassVariationCode ?? null,
       active: isActive(d),
     }),
     toStored: (b) => ({
@@ -210,6 +236,8 @@ const ADMIN_COLLECTIONS = {
       img: b.logo ?? null,
       smeapiExamProviderId: num(b.smeapiExamProviderId, 'smeapiExamProviderId', { min: 1 }),
       cheapdatahubProductId: num(b.cheapdatahubProductId, 'cheapdatahubProductId', { min: 1 }),
+      vtpassServiceId: text(b.vtpassServiceId),
+      vtpassVariationCode: text(b.vtpassVariationCode),
       active: activeOf(b),
     }),
   },

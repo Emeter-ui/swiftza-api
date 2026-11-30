@@ -4,7 +4,7 @@ const { asyncHandler } = require('../middleware');
 const { execute } = require('../models/purchase');
 const { getEpin } = require('../models/catalog');
 const { SERVICES } = require('../providers/contract');
-const { serviceIdFor } = require('../providers/ids');
+const { serviceIdFor, optionalPlanIdFor } = require('../providers/ids');
 
 router.post(
   '/',
@@ -23,10 +23,14 @@ router.post(
       service: SERVICES.EPIN,
       amount: pin.price,
       transType: 'Epins',
-      prepare: (provider) => ({ examId: serviceIdFor(provider.name, 'epin', pin.raw) }),
+      prepare: (provider) => ({
+        examId: serviceIdFor(provider.name, 'epin', pin.raw),
+        variationCode: optionalPlanIdFor(provider.name, 'epin', pin.raw),
+      }),
       invoke: (provider, ids) =>
         provider.buyEpin({
           examName: ids.examId,
+          variationCode: ids.variationCode,
           quantity: pin.quantity,
           transref,
         }),

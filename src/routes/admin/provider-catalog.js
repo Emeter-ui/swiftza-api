@@ -31,4 +31,67 @@ router.get(
   })
 );
 
+// ── VTpass / PayBeta discovery ─────────────────────────────────────
+// Read-only lookups so an operator can copy the right service ids and
+// variation / package codes into the catalog. Nothing here writes.
+const { validationFailed } = require('../../models/errors');
+
+const VTPASS_IDENTIFIERS = new Set(['airtime', 'data', 'tv-subscription', 'electricity-bill', 'education']);
+const PAYBETA_KINDS = new Set(['airtime', 'data', 'cable', 'electricity']);
+const SLUG = /^[A-Za-z0-9_-]{1,64}$/;
+
+const requireSlug = (value, field) => {
+  const v = String(value ?? '').trim();
+  if (!SLUG.test(v)) throw validationFailed(`${field} is required`, { field });
+  return v;
+};
+
+router.get(
+  '/providers/vtpass/services',
+  asyncHandler(async (req, res) => {
+    const identifier = String(req.query.identifier ?? '').trim();
+    if (!VTPASS_IDENTIFIERS.has(identifier)) {
+      throw validationFailed(`identifier must be one of: ${[...VTPASS_IDENTIFIERS].join(', ')}`);
+    }
+    const out = await (await providers.describe('vtpass')).listServices(identifier);
+    if (!out.ok) throw providerUnavailable(out.message);
+    res.json({ items: out.items });
+  })
+);
+
+router.get(
+  '/providers/vtpass/variations',
+  asyncHandler(async (req, res) => {
+    const serviceID = requireSlug(req.query.serviceID, 'serviceID');
+    const out = await (await providers.describe('vtpass')).listVariations(serviceID);
+    if (!out.ok) throw providerUnavailable(out.message);
+    res.json({ items: out.items });
+  })
+);
+
+router.get(
+  '/providers/paybeta/providers',
+  asyncHandler(async (req, res) => {
+    const kind = String(req.query.kind ?? '').trim();
+    if (!PAYBETA_KINDS.has(kind)) {
+      throw validationFailed(`kind must be one of: ${[...PAYBETA_KINDS].join(', ')}`);
+    }
+    const out = await (await providers.describe('paybeta')).listProviders(kind);
+    if (!out.ok) throw providerUnavailable(out.message);
+    res.json({ items: out.items });
+  })
+);
+
+router.get(
+  '/providers/paybeta/packages',
+  asyncHandler(async (req, res) => {
+    const kind = String(req.query.kind ?? '').trim();
+    if (kind !== 'data' && kind !== 'cable') throw validationFailed('kind must be data or cable');
+    const service = requireSlug(req.query.service, 'service');
+    const out = await (await providers.describe('paybeta')).listPackages(kind, service);
+    if (!out.ok) throw providerUnavailable(out.message);
+    res.json({ items: out.items });
+  })
+);
+
 module.exports = router;

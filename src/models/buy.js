@@ -5,7 +5,7 @@ const catalogRepo = require('../repositories/catalog');
 const { purchaseReference } = require('./reference');
 const { validationFailed } = require('./errors');
 const { SERVICES } = require('../providers/contract');
-const { serviceIdFor, planIdFor } = require('../providers/ids');
+const { serviceIdFor, planIdFor, optionalPlanIdFor } = require('../providers/ids');
 
 // The five purchases, shared by the signed-in routes (routes/purchases.js)
 // and guest orders (models/guest-orders.js), so both charge, settle, refund
@@ -26,8 +26,9 @@ function requirePhone(value) {
 // result-checker PIN is unusable without it.
 // CheapDataHub nests its pins under data.delivery and joins serial and pin
 // into one "<=>"-separated string, which passes through as-is.
+// VTpass returns WAEC pins as `cards: [{ Serial, Pin }]`.
 function toPinStrings(raw) {
-  const wire = raw?.pins ?? raw?.data?.delivery?.pins;
+  const wire = raw?.pins ?? raw?.cards ?? raw?.data?.delivery?.pins;
   const list = Array.isArray(wire) ? wire : [];
   return list
     .map((entry) => {
@@ -40,7 +41,10 @@ function toPinStrings(raw) {
     .filter(Boolean);
 }
 
-const tokenFrom = (raw) => raw?.token ?? raw?.Token ?? raw?.data?.token ?? null;
+// smeapi/cheapdatahub: token; PayBeta: data.token; VTpass: token / mainToken,
+// or only inside purchased_code ("Token : 1234-...") for some discos.
+const tokenFrom = (raw) =>
+  raw?.token || raw?.Token || raw?.mainToken || raw?.data?.token || raw?.purchased_code || null;
 
 /**
  * Checks an order completely and prices it from the catalog, without moving
@@ -220,8 +224,10 @@ async function buyExam(uid, { examId, quantity }) {
     transType: 'Epin',
     prepare: (provider) => ({
       examId: serviceIdFor(provider.name, 'epin', examDoc),
+      variationCode: optionalPlanIdFor(provider.name, 'epin', examDoc),
     }),
-    invoke: (p, ids) => p.buyEpin({ examName: ids.examId, quantity: pin.quantity, transref }),
+    invoke: (p, ids) =>
+      p.buyEpin({ examName: ids.examId, variationCode: ids.variationCode, quantity: pin.quantity, transref }),
   });
   return { ...result, pins: toPinStrings(result.raw) };
 }

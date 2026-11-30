@@ -17,7 +17,7 @@ const COVERAGE = {
   airtime: [['NETWORKS', 'service']],
   cable: [['CABLES', 'service'], ['CABLESPLAN', 'plan']],
   electricity: [['ELECTRICITY', 'service']],
-  epin: [['EPIN', 'service']],
+  epin: [['EPIN', 'service'], ['EPIN', 'plan']],
 };
 
 const columnFor = (providerName, kind, level) =>

@@ -22,6 +22,19 @@ const SERVICE_COLUMNS = Object.assign(Object.create(null), {
     cable: 'cheapdatahubValidatePlanId', electricity: 'cheapdatahubDiscoId',
     epin: 'cheapdatahubProductId',
   }),
+  // VTpass uses different serviceIDs for airtime ("mtn") and data
+  // ("mtn-data") on the same network, so NETWORKS carries two columns.
+  vtpass: Object.assign(Object.create(null), {
+    data: 'vtpassDataServiceId', airtime: 'vtpassAirtimeServiceId',
+    cable: 'vtpassServiceId', electricity: 'vtpassServiceId',
+    epin: 'vtpassServiceId',
+  }),
+  // Same split for PayBeta: "mtn_vtu" for airtime, "mtn_data" for data.
+  // PayBeta does not sell e-pins through this adapter (see paybeta.js).
+  paybeta: Object.assign(Object.create(null), {
+    data: 'paybetaDataService', airtime: 'paybetaAirtimeService',
+    cable: 'paybetaService', electricity: 'paybetaService',
+  }),
 });
 
 const PLAN_COLUMNS = Object.assign(Object.create(null), {
@@ -30,6 +43,14 @@ const PLAN_COLUMNS = Object.assign(Object.create(null), {
   }),
   cheapdatahub: Object.assign(Object.create(null), {
     data: 'cheapdatahubBundleId', cable: 'cheapdatahubPlanId',
+  }),
+  // VTpass exam pins also need a variation_code (e.g. waec -> waecdirect).
+  vtpass: Object.assign(Object.create(null), {
+    data: 'vtpassVariationCode', cable: 'vtpassVariationCode',
+    epin: 'vtpassVariationCode',
+  }),
+  paybeta: Object.assign(Object.create(null), {
+    data: 'paybetaPackageCode', cable: 'paybetaPackageCode',
   }),
 });
 
@@ -43,6 +64,12 @@ const VALIDATE_COLUMNS = Object.assign(Object.create(null), {
   }),
   cheapdatahub: Object.assign(Object.create(null), {
     cable: 'cheapdatahubValidatePlanId', electricity: 'cheapdatahubDiscoId',
+  }),
+  vtpass: Object.assign(Object.create(null), {
+    cable: 'vtpassServiceId', electricity: 'vtpassServiceId',
+  }),
+  paybeta: Object.assign(Object.create(null), {
+    cable: 'paybetaService', electricity: 'paybetaService',
   }),
 });
 
@@ -72,8 +99,14 @@ function pick(table, providerName, kind, doc, label) {
 const serviceIdFor = (providerName, kind, doc) => pick(SERVICE_COLUMNS, providerName, kind, doc, 'entry');
 const planIdFor = (providerName, kind, doc) => pick(PLAN_COLUMNS, providerName, kind, doc, 'plan');
 const validateIdFor = (providerName, kind, doc) => pick(VALIDATE_COLUMNS, providerName, kind, doc, 'entry');
+// For a kind only some providers key by plan (epin: VTpass needs a
+// variation_code, the others do not). Undefined when this provider has no
+// plan column for the kind; throws like planIdFor when it has one but the row
+// leaves it empty.
+const optionalPlanIdFor = (providerName, kind, doc) =>
+  PLAN_COLUMNS[providerName]?.[kind] ? planIdFor(providerName, kind, doc) : undefined;
 
 module.exports = {
-  serviceIdFor, planIdFor, validateIdFor,
+  serviceIdFor, planIdFor, validateIdFor, optionalPlanIdFor,
   SERVICE_COLUMNS, PLAN_COLUMNS, VALIDATE_COLUMNS,
 };
