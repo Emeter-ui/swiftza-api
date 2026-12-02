@@ -30,10 +30,10 @@ const SERVICE_COLUMNS = Object.assign(Object.create(null), {
     epin: 'vtpassServiceId',
   }),
   // Same split for PayBeta: "mtn_vtu" for airtime, "mtn_data" for data.
-  // PayBeta does not sell e-pins through this adapter (see paybeta.js).
   paybeta: Object.assign(Object.create(null), {
     data: 'paybetaDataService', airtime: 'paybetaAirtimeService',
     cable: 'paybetaService', electricity: 'paybetaService',
+    epin: 'paybetaService', betting: 'paybetaService',
   }),
 });
 
@@ -51,6 +51,7 @@ const PLAN_COLUMNS = Object.assign(Object.create(null), {
   }),
   paybeta: Object.assign(Object.create(null), {
     data: 'paybetaPackageCode', cable: 'paybetaPackageCode',
+    epin: 'paybetaPackageCode',
   }),
 });
 
@@ -69,7 +70,7 @@ const VALIDATE_COLUMNS = Object.assign(Object.create(null), {
     cable: 'vtpassServiceId', electricity: 'vtpassServiceId',
   }),
   paybeta: Object.assign(Object.create(null), {
-    cable: 'paybetaService', electricity: 'paybetaService',
+    cable: 'paybetaService', electricity: 'paybetaService', betting: 'paybetaService',
   }),
 });
 

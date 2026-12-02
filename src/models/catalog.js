@@ -150,6 +150,8 @@ const AIRTIME_MIN = optionalInt('AIRTIME_MIN_AMOUNT', 50);
 const AIRTIME_MAX = optionalInt('AIRTIME_MAX_AMOUNT', 50000);
 const ELECTRICITY_MIN = optionalInt('ELECTRICITY_MIN_AMOUNT', 500);
 const ELECTRICITY_MAX = optionalInt('ELECTRICITY_MAX_AMOUNT', 100000);
+const BETTING_MIN = optionalInt('BETTING_MIN_AMOUNT', 100);
+const BETTING_MAX = optionalInt('BETTING_MAX_AMOUNT', 100000);
 
 function validateAmount(value, min, max, label) {
   const amount = Number(value);
@@ -168,7 +170,11 @@ const validateAirtimeAmount = (value) =>
 const validateElectricityAmount = (value) =>
   validateAmount(value, ELECTRICITY_MIN, ELECTRICITY_MAX, 'Electricity');
 
+const validateBettingAmount = (value) =>
+  validateAmount(value, BETTING_MIN, BETTING_MAX, 'Betting');
+
 module.exports = {
+  validateBettingAmount,
   parsePrice,
   getDataPlan,
   getCablePlan,

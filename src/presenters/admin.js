@@ -228,6 +228,8 @@ const ADMIN_COLLECTIONS = {
       cheapdatahubProductId: d.cheapdatahubProductId ?? null,
       vtpassServiceId: d.vtpassServiceId ?? null,
       vtpassVariationCode: d.vtpassVariationCode ?? null,
+      paybetaService: d.paybetaService ?? null,
+      paybetaPackageCode: d.paybetaPackageCode ?? null,
       active: isActive(d),
     }),
     toStored: (b) => ({
@@ -238,6 +240,28 @@ const ADMIN_COLLECTIONS = {
       cheapdatahubProductId: num(b.cheapdatahubProductId, 'cheapdatahubProductId', { min: 1 }),
       vtpassServiceId: text(b.vtpassServiceId),
       vtpassVariationCode: text(b.vtpassVariationCode),
+      paybetaService: text(b.paybetaService),
+      paybetaPackageCode: text(b.paybetaPackageCode),
+      active: activeOf(b),
+    }),
+  },
+
+  // Bookmakers. Only PayBeta funds betting wallets today.
+  betting: {
+    collection: 'BETTING',
+    required: ['name'],
+    requiresOneOf: [['paybetaService']],
+    present: (d) => ({
+      id: d.docid,
+      name: d.name ?? null,
+      logo: d.img ?? null,
+      paybetaService: d.paybetaService ?? null,
+      active: isActive(d),
+    }),
+    toStored: (b) => ({
+      name: b.name,
+      img: b.logo ?? null,
+      paybetaService: text(b.paybetaService),
       active: activeOf(b),
     }),
   },

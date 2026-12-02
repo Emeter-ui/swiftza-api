@@ -18,6 +18,7 @@ const COVERAGE = {
   cable: [['CABLES', 'service'], ['CABLESPLAN', 'plan']],
   electricity: [['ELECTRICITY', 'service']],
   epin: [['EPIN', 'service'], ['EPIN', 'plan']],
+  betting: [['BETTING', 'service']],
 };
 
 const columnFor = (providerName, kind, level) =>

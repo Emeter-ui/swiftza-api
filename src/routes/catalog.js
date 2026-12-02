@@ -17,6 +17,7 @@ router.get('/data-plans', listing('DATAPACKS', P.dataPlan));
 router.get('/cable-providers', listing('CABLES', P.cableProvider));
 router.get('/disco-providers', listing('ELECTRICITY', P.disco));
 router.get('/exam-types', listing('EPIN', P.examType));
+router.get('/betting-providers', listing('BETTING', P.bettingProvider));
 router.get('/atc-networks', listing('ATC', P.atcNetwork));
 
 const key = (value) => String(value ?? '').trim().toLowerCase();

@@ -6,6 +6,8 @@ const { notify } = require('../models/notifications');
 const P = require('../presenters');
 const { asyncHandler, authed, requireAuth } = require('../middleware');
 const { validationFailed, AppError, userNotFound } = require('../models/errors');
+const pins = require('../models/pin');
+const { deleteAccount } = require('../models/account-deletion');
 
 // A profile update may only ever touch these. Anything else — balance, role,
 // the Paystack keys — is ignored rather than rejected, matching the legacy
@@ -96,6 +98,36 @@ router.post(
     // Always the same response, so the endpoint cannot be used to discover
     // which email addresses have accounts.
     res.json({ message: 'If that email has an account, a reset link has been sent' });
+  })
+);
+
+// Permanent self-service deletion (required by Google Play). The caller proves
+// it is really them with their transaction PIN, or their password if they never
+// set a PIN, so a stolen session alone cannot erase an account.
+router.post(
+  '/account/delete',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const uid = req.user.uid;
+    const account = await users.findByUid(uid);
+    if (!account) throw userNotFound(uid);
+
+    if (await pins.hasPin(uid)) {
+      await pins.verify(uid, req.body?.pin);
+    } else {
+      const password = req.body?.password;
+      if (!password) throw validationFailed('Enter your password to confirm');
+      try {
+        await authfunc.login(account.email, password);
+      } catch {
+        throw new AppError('INVALID_CREDENTIALS', 'Password is incorrect', 401);
+      } finally {
+        await authfunc.signout().catch(() => {});
+      }
+    }
+
+    await deleteAccount(uid);
+    res.json({ message: 'Your account has been deleted' });
   })
 );
 

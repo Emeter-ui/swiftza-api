@@ -1,10 +1,11 @@
 const { execute } = require('./purchase');
-const { getDataPlan, cablePlanFrom, getEpin, validateAirtimeAmount, validateElectricityAmount } = require('./catalog');
-const { resolveNetwork, resolveCable, resolveDisco } = require('./resolve');
+const { getDataPlan, cablePlanFrom, getEpin, validateAirtimeAmount, validateElectricityAmount, validateBettingAmount } = require('./catalog');
+const { resolveNetwork, resolveCable, resolveDisco, resolveBetting } = require('./resolve');
 const catalogRepo = require('../repositories/catalog');
 const { purchaseReference } = require('./reference');
 const { validationFailed } = require('./errors');
 const { SERVICES } = require('../providers/contract');
+const { getProvider } = require('../providers');
 const { serviceIdFor, planIdFor, optionalPlanIdFor } = require('../providers/ids');
 
 // The five purchases, shared by the signed-in routes (routes/purchases.js)
@@ -43,6 +44,15 @@ function toPinStrings(raw) {
 
 // smeapi/cheapdatahub: token; PayBeta: data.token; VTpass: token / mainToken,
 // or only inside purchased_code ("Token : 1234-...") for some discos.
+// Checked in prepare, before reserveFunds, so an unsupported quantity is a
+// clean 422 instead of a debit/refund pair.
+function assertEpinQuantity(provider, quantity) {
+  if (provider.maxEpinQuantity && quantity > provider.maxEpinQuantity) {
+    throw validationFailed(`This exam PIN can only be bought ${provider.maxEpinQuantity} at a time`);
+  }
+  return {};
+}
+
 const tokenFrom = (raw) =>
   raw?.token || raw?.Token || raw?.mainToken || raw?.data?.token || raw?.purchased_code || null;
 
@@ -85,6 +95,7 @@ async function price(service, body = {}) {
       const examDoc = await catalogRepo.findById('EPIN', String(body.examId));
       if (!examDoc) throw validationFailed('Unknown exam type', { examId: body.examId });
       const pin = await getEpin(examDoc.examName, body.quantity);
+      assertEpinQuantity(await getProvider(SERVICES.EPIN), pin.quantity);
       return { price: pin.price, label: `${examDoc.examName} PIN × ${pin.quantity}`, recipient: null };
     }
     default:
@@ -223,6 +234,7 @@ async function buyExam(uid, { examId, quantity }) {
     amount: pin.price,
     transType: 'Epin',
     prepare: (provider) => ({
+      ...assertEpinQuantity(provider, pin.quantity),
       examId: serviceIdFor(provider.name, 'epin', examDoc),
       variationCode: optionalPlanIdFor(provider.name, 'epin', examDoc),
     }),
@@ -232,6 +244,29 @@ async function buyExam(uid, { examId, quantity }) {
   return { ...result, pins: toPinStrings(result.raw) };
 }
 
+// Signed-in only (not offered to guest orders): the account id is checked
+// against the bookmaker first, and the customer sees the name before paying.
+async function buyBetting(uid, { bookmaker, customerId, amount }) {
+  const account = String(customerId ?? '').trim();
+  if (!account) throw validationFailed('Betting account ID is required');
+  const { doc } = await resolveBetting(bookmaker);
+  const purchaseAmount = validateBettingAmount(amount);
+  const transref = purchaseReference();
+
+  return execute({
+    uid,
+    transref,
+    channel: 'Betting',
+    createdAt: new Date().toISOString(),
+    service: SERVICES.BETTING,
+    amount: purchaseAmount,
+    transType: 'Betting',
+    prepare: (provider) => ({ serviceId: serviceIdFor(provider.name, 'betting', doc) }),
+    invoke: (p, ids) =>
+      p.buyBetting({ serviceId: ids.serviceId, customerId: account, amount: purchaseAmount, transref }),
+  });
+}
+
 const BUYERS = { data: buyData, airtime: buyAirtime, cable: buyCable, electricity: buyElectricity, exam: buyExam };
 
-module.exports = { BUYERS, price, requirePhone, toPinStrings, buyData, buyAirtime, buyCable, buyElectricity, buyExam };
+module.exports = { buyBetting, assertEpinQuantity, BUYERS, price, requirePhone, toPinStrings, buyData, buyAirtime, buyCable, buyElectricity, buyExam };

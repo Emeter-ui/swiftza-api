@@ -67,6 +67,13 @@ const disco = (d) => ({
   active: isActive(d),
 });
 
+const bettingProvider = (d) => ({
+  id: d.docid,
+  name: d.name ?? null,
+  image: d.img ?? null,
+  active: isActive(d),
+});
+
 // resultchecker.vue computes its total from `unitPrice`, not `amount`.
 const examType = (d) => ({
   id: d.docid,
@@ -155,7 +162,7 @@ const user = (d) => ({
 });
 
 module.exports = {
-  toIso, network, dataPlan, cableProvider, cablePlan, disco,
+  toIso, network, dataPlan, cableProvider, cablePlan, disco, bettingProvider,
   examType, atcNetwork, transaction, walletEntry, user,
   CREDIT_MODES,
 };

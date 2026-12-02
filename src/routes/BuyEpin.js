@@ -3,6 +3,7 @@ const router = express.Router();
 const { asyncHandler } = require('../middleware');
 const { execute } = require('../models/purchase');
 const { getEpin } = require('../models/catalog');
+const { assertEpinQuantity } = require('../models/buy');
 const { SERVICES } = require('../providers/contract');
 const { serviceIdFor, optionalPlanIdFor } = require('../providers/ids');
 
@@ -24,6 +25,7 @@ router.post(
       amount: pin.price,
       transType: 'Epins',
       prepare: (provider) => ({
+        ...assertEpinQuantity(provider, pin.quantity),
         examId: serviceIdFor(provider.name, 'epin', pin.raw),
         variationCode: optionalPlanIdFor(provider.name, 'epin', pin.raw),
       }),

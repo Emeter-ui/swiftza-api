@@ -21,6 +21,7 @@ const setupRoute = require('./routes/setup');
 const cablesRoute = require('./routes/cables');
 const authRoute = require('./routes/auth');
 const electricRoute = require('./routes/electricity');
+const bettingRoute = require('./routes/betting');
 const storeRoute = require('./routes/store');
 const catalogRoute = require('./routes/catalog');
 const ledgersRoute = require('./routes/ledgers');
@@ -102,6 +103,7 @@ app.use('/cron', cronRoute);
 // req.body.uid from the session, so the caller cannot act as another user.
 app.use('/userData', authed, userDataRoute);
 app.use('/electricity', authed, electricRoute);
+app.use('/betting', authed, bettingRoute);
 app.use('/buyepin', authed, requirePin, buyepinRoute);
 app.use('/fundwallet', authed, fundRoute);
 app.use('/airtime', authed, requirePin, airtimeRoute);

@@ -131,8 +131,64 @@ describe('paybeta adapter', () => {
     expect((await p.requery('pur_1')).status).toBe('pending');
   });
 
-  it('does not offer e-pins', () => {
-    expect(paybeta.create({}).supports).not.toContain('epin');
+  it('buys a WAEC pin priced from the education list and surfaces the pin', async () => {
+    process.env.PROVIDER_PAYBETA_PHONE = '08000000000';
+    const calls = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      if (url.endsWith('/education/list')) {
+        return reply({ status: 'successful', products: [{ code: '5501', description: 'WAEC Result Checker PIN', price: '3400.00' }] });
+      }
+      return reply({ status: 'successful', data: { pin: '1234567890', serial: 'WRN1' } });
+    });
+    const out = await paybeta.create({}).buyEpin({ examName: 'waec', variationCode: '5501', quantity: 1, transref: 'pur_w1' });
+    expect(calls[1].body).toEqual({ service: 'waec', examCode: '5501', customerId: '08000000000', amount: 3400, reference: 'pur_w1' });
+    expect(out.status).toBe('success');
+    expect(out.raw.pins).toEqual([{ pin: '1234567890', serial: 'WRN1' }]);
+  });
+
+  it('holds a paid exam purchase whose pin cannot be found, never refunds it', async () => {
+    process.env.PROVIDER_PAYBETA_PHONE = '08000000000';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      url.endsWith('/education/list')
+        ? reply({ status: 'successful', products: [{ code: '5501', price: '3400' }] })
+        : reply({ status: 'successful', data: { reference: 'pur_w2' } }));
+    const out = await paybeta.create({}).buyEpin({ examName: 'waec', variationCode: '5501', quantity: 1, transref: 'pur_w2' });
+    expect(out.status).toBe('pending');
+    expect(out.reason).toBe('pin-not-found');
+    expect(out.providerRequestId).toBe('pur_w2');
+  });
+
+  it('funds a betting wallet after validating the account', async () => {
+    const calls = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      if (url.endsWith('/gaming/validate')) {
+        return reply({ status: 'successful', data: { customerName: 'DAVID S', customerId: '144', minimumAmount: 100 } });
+      }
+      return reply({ status: 'successful', data: { amount: 500, chargedAmount: 499, commission: 1 } });
+    });
+    const out = await paybeta.create({}).buyBetting({ serviceId: 'sportybet', customerId: '144', amount: 500, transref: 'pur_b1' });
+    expect(calls[1].url).toMatch(/\/v2\/gaming\/purchase$/);
+    expect(calls[1].body).toEqual({ service: 'sportybet', customerId: '144', amount: 500, customerName: 'DAVID S', reference: 'pur_b1' });
+    expect(out.status).toBe('success');
+  });
+
+  it('refuses a betting amount under the bookmaker minimum without paying', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      reply({ status: 'successful', data: { customerName: 'X', minimumAmount: 200 } })
+    );
+    const out = await paybeta.create({}).buyBetting({ serviceId: 'bet9ja', customerId: '1', amount: 100, transref: 'pur_b2' });
+    expect(out.status).toBe('failed');
+    expect(out.message).toMatch(/minimum/);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('declares one pin per purchase', () => {
+    const { assertEpinQuantity } = require('../../src/models/buy');
+    const p = paybeta.create({});
+    expect(() => assertEpinQuantity(p, 2)).toThrow(/1 at a time/);
+    expect(() => assertEpinQuantity(p, 1)).not.toThrow();
   });
 });
 

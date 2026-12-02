@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { asyncHandler, authed } = require('../middleware');
 const { requirePin } = require('../middleware/pin');
-const { buyData, buyAirtime, buyCable, buyElectricity, buyExam } = require('../models/buy');
+const { buyData, buyAirtime, buyCable, buyElectricity, buyExam, buyBetting } = require('../models/buy');
 
 // The purchase logic itself lives in models/buy.js, shared with guest orders.
 
@@ -63,6 +63,15 @@ router.post(
   asyncHandler(async (req, res) => {
     const result = await buyExam(req.body.uid, req.body);
     reply(res, result, { pins: result.pins });
+  })
+);
+
+router.post(
+  '/buy-betting',
+  authed,
+  requirePin,
+  asyncHandler(async (req, res) => {
+    reply(res, await buyBetting(req.body.uid, req.body));
   })
 );
 

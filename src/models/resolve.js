@@ -29,6 +29,7 @@ async function resolveByName(collection, nameField, idField, value, label) {
 const resolveNetwork = (name) => resolveByName('NETWORKS', 'name', 'id', name, 'network');
 const resolveCable = (name) => resolveByName('CABLES', 'CableName', 'CableID', name, 'cable provider');
 const resolveDisco = (name) => resolveByName('ELECTRICITY', 'Disconame', 'DiscoID', name, 'disco');
+const resolveBetting = (name) => resolveByName('BETTING', 'name', 'docid', name, 'bookmaker');
 
 // The legacy samzeedatas contract is id-based, not name-based: it already
 // sends an internal numeric id (network_id, cableID, DiscoID) with no display
@@ -67,6 +68,6 @@ const resolveCableById = (id) => resolveById('CABLES', 'CableID', id, 'cable pro
 const resolveDiscoById = (id) => resolveById('ELECTRICITY', 'DiscoID', id, 'disco');
 
 module.exports = {
-  resolveNetwork, resolveCable, resolveDisco,
+  resolveNetwork, resolveCable, resolveDisco, resolveBetting,
   resolveNetworkById, resolveCableById, resolveDiscoById,
 };

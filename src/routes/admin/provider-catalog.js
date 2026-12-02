@@ -37,7 +37,7 @@ router.get(
 const { validationFailed } = require('../../models/errors');
 
 const VTPASS_IDENTIFIERS = new Set(['airtime', 'data', 'tv-subscription', 'electricity-bill', 'education']);
-const PAYBETA_KINDS = new Set(['airtime', 'data', 'cable', 'electricity']);
+const PAYBETA_KINDS = new Set(['airtime', 'data', 'cable', 'electricity', 'epin', 'betting']);
 const SLUG = /^[A-Za-z0-9_-]{1,64}$/;
 
 const requireSlug = (value, field) => {
@@ -86,7 +86,7 @@ router.get(
   '/providers/paybeta/packages',
   asyncHandler(async (req, res) => {
     const kind = String(req.query.kind ?? '').trim();
-    if (kind !== 'data' && kind !== 'cable') throw validationFailed('kind must be data or cable');
+    if (!['data', 'cable', 'epin'].includes(kind)) throw validationFailed('kind must be data, cable or epin');
     const service = requireSlug(req.query.service, 'service');
     const out = await (await providers.describe('paybeta')).listPackages(kind, service);
     if (!out.ok) throw providerUnavailable(out.message);

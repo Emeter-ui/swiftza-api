@@ -15,6 +15,7 @@ const SERVICES = Object.freeze({
   CABLE: 'cable',
   ELECTRICITY: 'electricity',
   EPIN: 'epin',
+  BETTING: 'betting',
 });
 
 // `earning` is what the provider paid us for this transaction, as a structured

@@ -13,10 +13,19 @@
 //   data         service  mtn_data | ...  + package `code` from /data-bundle/list
 //   cable        service  dstv | gotv | startimes  + package `code` from /cable/bouquet
 //   electricity  service  ikeja-electric | ... (from /electricity/providers)
+//   betting      service  sportybet | bet9ja | ... (from /gaming/providers);
+//                customerId is the punter's betting account id
+//   epin         service  waec  + examCode 5501 (result checker) / 7701
+//                (registration) from /education/list
 //
-// E-pins are NOT offered: PayBeta's education purchase response does not
-// document where the PINs are returned, so a customer could be debited with
-// nothing to show for it.
+// E-pins: PayBeta sells one PIN per purchase (no quantity), so routes refuse
+// quantity > 1 before any money moves (maxEpinQuantity). Their docs do not
+// say where the PIN sits in the purchase response; pinsFrom() looks in the
+// likely places, and a successful purchase with no PIN found is HELD for an
+// admin (the raw response is kept on the transaction) rather than settled as
+// a success the customer cannot use or refunded after PayBeta charged us.
+// JAMB is not offered: it needs the candidate's profile id validated first,
+// which the exam page does not collect.
 //
 // Every purchase body takes our own `reference`, so the transref itself is
 // the requery handle -- available even when the purchase call timed out.
@@ -51,6 +60,18 @@ function extractEarning(data) {
     reportedEarning: numOrNull(data.commission),
     rate: null,
   };
+}
+
+// Every plausible PIN location; normalised to { pin, serial } entries.
+function pinsFrom(data) {
+  if (!data || typeof data !== 'object') return [];
+  const list = data.pins ?? data.cards ?? data.tokens ?? data.pin ?? data.token ?? data.Pin ?? null;
+  const arr = Array.isArray(list) ? list : list ? [list] : [];
+  return arr
+    .map((e) => (typeof e === 'string' || typeof e === 'number'
+      ? { pin: String(e).trim(), serial: data.serial ?? data.serialNumber ?? null }
+      : { pin: String(e?.pin ?? e?.Pin ?? e?.token ?? '').trim(), serial: e?.serial ?? e?.Serial ?? e?.serialNumber ?? null }))
+    .filter((e) => e.pin);
 }
 
 const statusOf = (body) => String(body?.status ?? '').trim().toLowerCase();
@@ -112,9 +133,9 @@ function create(config = {}) {
   // Package lists, normalised to { code, description, amount }. PayBeta's
   // docs show `data.packages` (data, cable) and `products` (education).
   async function packages(kind, service) {
-    const path = kind === 'cable' ? 'cable/bouquet' : 'data-bundle/list';
+    const path = { cable: 'cable/bouquet', data: 'data-bundle/list', epin: 'education/list' }[kind];
     const res = await call(path, { service: String(service) });
-    const raw = res.body?.data?.packages ?? res.body?.data ?? res.body?.packages ?? null;
+    const raw = res.body?.data?.packages ?? res.body?.products ?? res.body?.data ?? res.body?.packages ?? null;
     if (res.outcome !== OK || !Array.isArray(raw)) {
       return {
         ok: false,
@@ -178,13 +199,20 @@ function create(config = {}) {
       'Unable to validate meter'
     );
 
+  const validateBetting = async ({ customerId, serviceId }) =>
+    validated(
+      await call('gaming/validate', { service: String(serviceId), customerId: String(customerId) }),
+      'Unable to verify betting account'
+    );
+
   // A pre-purchase step failed before anything was sent to the purchase
   // endpoint, so nothing was charged upstream and a refund is safe.
   const notSent = (message, transref) => ({ ...failed(message), providerRequestId: String(transref) });
 
   return {
     name: 'paybeta',
-    supports: [SERVICES.DATA, SERVICES.AIRTIME, SERVICES.CABLE, SERVICES.ELECTRICITY],
+    supports: [SERVICES.DATA, SERVICES.AIRTIME, SERVICES.CABLE, SERVICES.ELECTRICITY, SERVICES.EPIN, SERVICES.BETTING],
+    maxEpinQuantity: 1,
 
     assertConfigured() {
       requireSecret('PROVIDER_PAYBETA_API_KEY');
@@ -245,8 +273,59 @@ function create(config = {}) {
       return interpret(res, 'Electricity top-up successful', transref);
     },
 
+    // examName carries the EPIN row's paybetaService ("waec"), variationCode
+    // its paybetaPackageCode ("5501"). customerId is the buyer's phone, or the
+    // business phone when the purchase collects none.
+    async buyEpin({ examName, variationCode, quantity, phone, transref }) {
+      if (Number(quantity) !== 1) return notSent('PayBeta sells one exam PIN per purchase', transref);
+      const customerId = String(phone || optional('PROVIDER_PAYBETA_PHONE', ''));
+      if (!customerId) return notSent('PROVIDER_PAYBETA_PHONE is not set', transref);
+      const price = await packagePrice('epin', examName, variationCode);
+      if (!price.ok) return notSent(price.message, transref);
+      const res = await call('education/purchase', {
+        service: String(examName),
+        examCode: String(variationCode),
+        customerId,
+        amount: price.amount,
+        reference: String(transref),
+      });
+      const result = interpret(res, 'E-pin purchased successfully', transref);
+      if (result.status !== 'success') return result;
+      const pins = pinsFrom(res.body?.data);
+      if (!pins.length) {
+        return {
+          ...pending('Paid, but the PIN was not found in the provider response', {
+            reason: 'pin-not-found', raw: result.raw,
+          }),
+          providerRequestId: String(transref),
+        };
+      }
+      // Surfaced where buy.js toPinStrings reads (raw.pins).
+      return { ...result, raw: { ...result.raw, pins } };
+    },
+
     validateIuc,
     validateMeter,
+    validateBetting,
+
+    // Validates first: the purchase requires the account holder's name, and
+    // the bookmaker's minimum is only known from the validate response.
+    async buyBetting({ serviceId, customerId, amount, transref }) {
+      const check = await validateBetting({ customerId, serviceId });
+      if (!check.valid) return notSent(check.message, transref);
+      const min = numOrNull(check.data.minimumAmount);
+      if (min !== null && Number(amount) < min) {
+        return notSent(`The minimum for this bookmaker is ₦${min}`, transref);
+      }
+      const res = await call('gaming/purchase', {
+        service: String(serviceId),
+        customerId: String(customerId),
+        amount: Number(amount),
+        customerName: String(check.data.customerName ?? ''),
+        reference: String(transref),
+      });
+      return interpret(res, 'Betting wallet funded successfully', transref);
+    },
 
     // code "00" delivered, "02" failed; "01" pending and "99" not found stay
     // pending -- an unanswered question is not evidence of failure.
@@ -278,7 +357,7 @@ function create(config = {}) {
     // ── Discovery (for the admin catalog picker) ──────────────────
     async listProviders(kind) {
       const path = { airtime: 'airtime/providers', data: 'data-bundle/providers',
-        cable: 'cable/providers', electricity: 'electricity/providers' }[kind];
+        cable: 'cable/providers', electricity: 'electricity/providers', epin: 'education/providers', betting: 'gaming/providers' }[kind];
       if (!path) return { ok: false, message: `Unknown PayBeta service "${kind}"` };
       const res = await call(path);
       const list = res.body?.data;
@@ -301,4 +380,4 @@ function create(config = {}) {
 
 const clearPackageCache = () => packageCache.clear();
 
-module.exports = { create, interpret, extractEarning, clearPackageCache };
+module.exports = { create, interpret, extractEarning, clearPackageCache, pinsFrom };
