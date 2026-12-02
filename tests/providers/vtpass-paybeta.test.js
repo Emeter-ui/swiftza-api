@@ -174,6 +174,13 @@ describe('paybeta adapter', () => {
     expect(out.status).toBe('success');
   });
 
+  it('turns PayBeta\'s bare "Request failed" into a clear wrong-ID message', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply({ status: 'failed', message: 'Request failed', data: null }, 404));
+    const out = await paybeta.create({}).validateBetting({ customerId: '1', serviceId: 'bet9ja' });
+    expect(out.valid).toBe(false);
+    expect(out.message).toMatch(/could not find a betting account/);
+  });
+
   it('refuses a betting amount under the bookmaker minimum without paying', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       reply({ status: 'successful', data: { customerName: 'X', minimumAmount: 200 } })

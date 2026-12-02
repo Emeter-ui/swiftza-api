@@ -26,7 +26,8 @@ router.get(
       serviceId: validateIdFor(provider.name, 'betting', doc),
     });
     res.status(result.valid ? 200 : 422).json({
-      ...result,
+      valid: Boolean(result.valid),
+      message: result.message ?? null,
       customerName: result.data?.name ?? null,
       minimumAmount: result.data?.minimumAmount ?? null,
     });

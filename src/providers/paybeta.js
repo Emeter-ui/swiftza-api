@@ -199,11 +199,24 @@ function create(config = {}) {
       'Unable to validate meter'
     );
 
-  const validateBetting = async ({ customerId, serviceId }) =>
-    validated(
-      await call('gaming/validate', { service: String(serviceId), customerId: String(customerId) }),
-      'Unable to verify betting account'
-    );
+  // PayBeta answers an unknown betting ID with a bare "Request failed" (or
+  // "Merchant account not found"), which customers read as a system fault.
+  // Translated here so the page can show it as-is.
+  async function validateBetting({ customerId, serviceId }) {
+    const res = await call('gaming/validate', { service: String(serviceId), customerId: String(customerId) });
+    const out = validated(res, 'Unable to verify betting account');
+    if (out.valid) return out;
+    const said = String(res.body?.message ?? '').toLowerCase();
+    let message;
+    if (res.outcome !== OK && res.outcome !== HTTP_FAILED) {
+      message = 'We could not reach the bookmaker right now. Please try again in a moment.';
+    } else if (said.includes('invalid service')) {
+      message = 'This bookmaker is temporarily unavailable.';
+    } else {
+      message = 'We could not find a betting account with that ID. Check the ID and try again.';
+    }
+    return { ...out, message };
+  }
 
   // A pre-purchase step failed before anything was sent to the purchase
   // endpoint, so nothing was charged upstream and a refund is safe.
