@@ -8,6 +8,7 @@ const funding = require('../models/funding');
 const fees = require('../models/fees');
 const feeRepo = require('../repositories/fees');
 const users = require('../repositories/users');
+const logger = require('../services/logger');
 const { validationFailed, providerUnavailable, paymentNotSuccessful } = require('../models/errors');
 
 // What the Add Money screen needs before the customer types anything: the
@@ -51,6 +52,48 @@ router.post(
       method: req.body.method || 'card',
     });
     res.json({ reference, quote, chargeKobo: quote.chargeKobo, email: user?.email ?? null });
+  })
+);
+
+// Paystack's bank code for "OPay Digital Services Limited" (Pay with Bank).
+const OPAY_BANK_CODE = '999992';
+
+// Starts a top-up that goes straight to Paystack's OPay page, skipping the
+// checkout's list of ways to pay (checkout can't preselect a bank). Priced and
+// recorded exactly like /fund-wallet/initialize, so the webhook and
+// /fund-wallet/verify credit it the same way.
+router.post(
+  '/fund-wallet/charge',
+  authed,
+  asyncHandler(async (req, res) => {
+    const { uid } = req.body;
+    const method = String(req.body.method || '');
+    if (method !== 'opay') throw validationFailed('Choose a valid payment method');
+
+    const user = await users.findByUid(uid);
+    if (!user?.email) throw validationFailed('Add an email address to your account before paying');
+
+    const { reference, quote } = await funding.initialize({ uid, email: user.email, amount: req.body.amount, method: 'card' });
+
+    const charge = await request(`${paystack.baseUrl}/charge`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${paystack.secretKey()}` },
+      body: {
+        email: user.email,
+        amount: quote.chargeKobo,
+        reference,
+        metadata: { id: uid, email: user.email, method },
+        bank: { code: OPAY_BANK_CODE },
+      },
+    });
+
+    const data = charge.body?.data;
+    if (charge.outcome === OK && charge.body?.status !== false && data?.status === 'open_url' && data.url) {
+      return res.json({ reference, quote, chargeKobo: quote.chargeKobo, method, url: data.url });
+    }
+
+    logger.warn({ reference, reason: charge.reason, body: charge.body }, 'OPay charge not started');
+    throw providerUnavailable('OPay is not available right now. Please try another payment method.');
   })
 );
 
