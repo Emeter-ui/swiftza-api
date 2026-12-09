@@ -106,6 +106,54 @@ function transactionKind(transType) {
   return String(transType).replace(KIND_SUFFIX_PATTERN, '').toLowerCase();
 }
 
+// Who and what a purchase was for. Purchases made since details were recorded
+// carry them; older ones only have the provider's raw response, so the
+// common recipient fields are read out of that instead. Only display-safe
+// keys leave the server, whatever the raw response happens to hold.
+const DETAIL_KEYS = [
+  'phone', 'network', 'plan', 'smartcard', 'biller', 'meter', 'meterType',
+  'disco', 'token', 'units', 'exam', 'quantity', 'bookmaker', 'customerId', 'customerName',
+];
+
+const RAW_FALLBACKS = {
+  phone: ['phoneNumber', 'phone', 'mobile_number', 'msisdn', 'recipient', 'unique_element'],
+  smartcard: ['smartCardNumber', 'smartcard', 'smartcard_number', 'iuc'],
+  meter: ['meterNumber', 'meter_number', 'meterNo'],
+  token: ['token', 'Token', 'mainToken', 'purchased_code'],
+  units: ['units', 'unit', 'Units'],
+  customerName: ['customerName', 'customer_name', 'name'],
+  plan: ['product', 'product_name', 'plan', 'package'],
+};
+
+function rawObject(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null; // truncated at 1500 characters, so often not valid JSON
+  }
+}
+
+function detailsFor(tx, wallet = null) {
+  const stored = { ...(wallet?.details || {}), ...(tx?.details || {}) };
+  const raw = rawObject(tx?.raw);
+  const layers = raw ? [raw.data, raw.content?.transactions, raw.content, raw].filter((l) => l && typeof l === 'object') : [];
+  const out = {};
+  for (const key of DETAIL_KEYS) {
+    let value = stored[key];
+    if ((value === undefined || value === null || value === '') && RAW_FALLBACKS[key]) {
+      for (const layer of layers) {
+        const hit = RAW_FALLBACKS[key].map((k) => layer[k]).find((v) => v !== undefined && v !== null && v !== '' && typeof v !== 'object' && String(v) !== '0');
+        if (hit !== undefined) { value = hit; break; }
+      }
+    }
+    if (value !== undefined && value !== null && value !== '' && typeof value !== 'object') out[key] = String(value);
+  }
+  return out;
+}
+
 const transaction = (d) => ({
   id: d.docid,
   type: d.transType ?? null,
@@ -115,6 +163,9 @@ const transaction = (d) => ({
   status: d.status ?? null,
   message: d.message ?? null,
   reference: d.transref ?? null,
+  // The provider's own id for the purchase -- what support asks for.
+  providerReference: d.providerReference ?? null,
+  details: detailsFor(d),
   createdAt: toIso(d.CreatedAt),
 });
 
@@ -163,6 +214,6 @@ const user = (d) => ({
 
 module.exports = {
   toIso, network, dataPlan, cableProvider, cablePlan, disco, bettingProvider,
-  examType, atcNetwork, transaction, walletEntry, user,
+  examType, atcNetwork, transaction, walletEntry, user, detailsFor,
   CREDIT_MODES,
 };
