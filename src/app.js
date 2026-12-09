@@ -50,6 +50,7 @@ const { requirePin } = require('./middleware/pin');
 const otpRoute  = require('./routes/otp');
 const guestRoute = require('./routes/guest');
 const referralsRoute = require('./routes/referrals');
+const waitlistRoute = require('./routes/waitlist');
 const adminReferralsRoute = require('./routes/admin/referrals');
 const adminGuestOrdersRoute = require('./routes/admin/guest-orders');
 
@@ -126,6 +127,8 @@ app.use('/', profileRoute);
 app.use('/', aiRoute);
 // Guest quick buy: public, rate limited per address inside the router.
 app.use('/', guestRoute);
+// Landing page waitlist signup: public, rate limited inside the router.
+app.use('/', waitlistRoute);
 app.use('/', referralsRoute);
 app.use('/', pinRoute);
 app.use('/', notificationsRoute);
