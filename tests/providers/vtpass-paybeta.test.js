@@ -131,6 +131,34 @@ describe('paybeta adapter', () => {
     expect((await p.requery('pur_1')).status).toBe('pending');
   });
 
+  it('requery believes a reversal: paymentStatus, a 4xx failed body, never a 5xx', async () => {
+    const p = paybeta.create({});
+    // "00" at the top but the payment itself was reversed: money came back.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply({
+      status: 'successful', code: '00',
+      data: { paymentStatus: 'Reversed', customerId: '08012345678', product: 'MTN AIRTIME', amount: 100 },
+    }));
+    const reversed = await p.requery('pur_1');
+    expect(reversed.status).toBe('failed');
+    expect(reversed.message).toMatch(/Reversed/);
+    expect(reversed.details).toMatchObject({ paymentStatus: 'Reversed', customerId: '08012345678' });
+
+    // PayBeta answers a failed transaction with a 4xx whose body says so.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply({ status: 'failed', code: '02', message: 'Transaction failed' }, 400));
+    expect((await p.requery('pur_1')).status).toBe('failed');
+
+    // A 4xx with no verdict in it is still "could not confirm".
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply({ message: 'bad key' }, 401));
+    expect((await p.requery('pur_1')).status).toBe('pending');
+
+    // A 5xx is never evidence, whatever its body says.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply({ code: '02' }, 502));
+    expect((await p.requery('pur_1')).status).toBe('pending');
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply({ status: 'successful', code: '00', data: { paymentStatus: 'Delivered' } }));
+    expect((await p.requery('pur_1')).status).toBe('success');
+  });
+
   it('buys a WAEC pin priced from the education list and surfaces the pin', async () => {
     process.env.PROVIDER_PAYBETA_PHONE = '08000000000';
     const calls = [];

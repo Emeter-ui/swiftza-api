@@ -62,6 +62,18 @@ async function currentBalance(uid) {
  * `invoke` receives the resolved provider and must return a canonical result
  * from providers/contract.
  */
+// Who and what the purchase was for (phone, network, plan, meter...), kept on
+// both ledger rows so a receipt or an admin can see it later. Only short
+// scalar values survive: this is display data, never a place for secrets.
+function cleanDetails(details) {
+  const out = {};
+  for (const [k, v] of Object.entries(details || {})) {
+    if (v === null || v === undefined || v === '' || typeof v === 'object') continue;
+    out[k] = String(v).slice(0, 200);
+  }
+  return out;
+}
+
 async function execute({
   uid,
   transref,
@@ -70,6 +82,8 @@ async function execute({
   service,
   amount,
   transType,
+  details,
+  detailsFrom,
   prepare,
   invoke,
 }) {
@@ -94,7 +108,8 @@ async function execute({
   // surfacing as a debit/reversal pair inside invoke's try/catch below.
   const prepared = prepare ? await prepare(provider) : undefined;
 
-  await finance.reserveFunds({ uid, amount, transref, channel, createdAt });
+  const recorded = cleanDetails(details);
+  await finance.reserveFunds({ uid, amount, transref, channel, createdAt, details: recorded });
 
   let result;
   try {
@@ -108,6 +123,7 @@ async function execute({
       transref,
       transType,
       amount,
+      details: recorded,
       result: {
         status: FAILED,
         message: err.message,
@@ -122,7 +138,11 @@ async function execute({
 
   if (enriched.status === SUCCESS) {
     await finance.settle({ transref });
-    await safeRecord({ uid, transref, transType, amount, result: enriched });
+    // What the provider handed back that the customer needs (a meter token).
+    // Never allowed to fail a purchase that has already been delivered.
+    let delivered = {};
+    try { delivered = detailsFrom ? cleanDetails(detailsFrom(enriched.raw)) : {}; } catch { delivered = {}; }
+    await safeRecord({ uid, transref, transType, amount, details: { ...recorded, ...delivered }, result: enriched });
     // A referred customer's first qualifying purchase pays the referral reward.
     // Never throws, so it cannot affect this purchase.
     await referrals.onPurchaseSuccess(uid, amount);
@@ -143,6 +163,7 @@ async function execute({
       transref,
       transType: `${transType}-Reversed`,
       amount,
+      details: recorded,
       result: enriched,
     });
     // 200 because the request was processed correctly and the provider declined;
@@ -171,6 +192,7 @@ async function execute({
     transref,
     transType: `${transType}-Pending`,
     amount,
+    details: recorded,
     result: enriched,
   });
 
@@ -184,4 +206,4 @@ async function execute({
   };
 }
 
-module.exports = { execute, TRANSREF_PATTERN };
+module.exports = { execute, cleanDetails, TRANSREF_PATTERN };

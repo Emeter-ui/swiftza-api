@@ -342,28 +342,59 @@ function create(config = {}) {
 
     // code "00" delivered, "02" failed; "01" pending and "99" not found stay
     // pending -- an unanswered question is not evidence of failure.
+    //
+    // Two things a plain code check missed, both seen with a reversed airtime:
+    //  - PayBeta answers a failed or reversed transaction with a 4xx whose
+    //    body still carries code/status. Treating every non-200 as "could not
+    //    confirm" made such a purchase un-requeryable. A 4xx/2xx body that
+    //    says failed is believed; a 5xx or transport error is not.
+    //  - paymentStatus ("Delivered" on success) can say Reversed/Refunded/
+    //    Failed. That is PayBeta telling us they gave the money back, so it
+    //    outranks a top-level "00".
     async requery(reference) {
       const res = await call('transaction/query', { reference: String(reference) });
-      if (res.outcome !== OK) {
+      const body = res.body && typeof res.body === 'object' ? res.body : null;
+      const readable = body && (res.outcome === OK || res.outcome === HTTP_FAILED);
+      if (!readable) {
         return pending('Unable to confirm transaction status with provider', {
           reason: res.reason ?? 'transport-failed',
           raw: res.body ?? res.raw ?? null,
         });
       }
-      const body = res.body || {};
       const code = String(body.code ?? '').trim();
-      if (code === '00') {
+      const status = statusOf(body);
+      const data = body.data && typeof body.data === 'object' ? body.data : {};
+      const paymentStatus = data.paymentStatus != null ? String(data.paymentStatus) : null;
+      const details = {
+        paymentStatus,
+        product: data.product ?? null,
+        customerId: data.customerId ?? null,
+        amount: numOrNull(data.amount),
+        amountPaid: numOrNull(data.amountPaid),
+        token: data.token && String(data.token) !== '0' ? String(data.token) : null,
+        transactionId: data.transactionId ?? null,
+        transactionDate: data.transactionDate ?? null,
+        code: code || null,
+      };
+      const extra = { details };
+
+      if (/revers|refund|fail|declin|cancel/i.test(paymentStatus ?? '')) {
+        return failed(`PayBeta reports this transaction as ${paymentStatus}`, { raw: body, extra });
+      }
+      if (code === '02' || status === 'failed') {
+        return failed(extractMessage(body.message, 'Transaction failed'), { raw: body, extra });
+      }
+      if (code === '00' && res.outcome === OK) {
         return success('Transaction confirmed as delivered by provider', {
-          reference: body.data?.transactionId ?? null,
+          reference: data.transactionId ?? null,
           raw: body,
+          extra,
         });
       }
-      if (code === '02') {
-        return failed(extractMessage(body.message, 'Transaction failed'), { raw: body });
-      }
       return pending('Unable to positively confirm transaction status with provider', {
-        reason: code === '99' ? 'not-found' : 'unconfirmed',
+        reason: code === '99' ? 'not-found' : code === '01' || status === 'pending' ? 'provider-pending' : 'unconfirmed',
         raw: body,
+        extra,
       });
     },
 

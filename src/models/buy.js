@@ -120,6 +120,11 @@ async function buyData(uid, { planId, network, phone }) {
     service: SERVICES.DATA,
     amount: plan.price,
     transType: 'Data',
+    details: {
+      phone: mobile,
+      network: networkDoc.name,
+      plan: [plan.raw.Size, plan.raw.planType, plan.raw.Validity].filter(Boolean).join(' · '),
+    },
     // Ids are picked against the provider instance that will actually be
     // invoked, before reserveFunds, so a catalog row missing that provider's
     // column throws before the customer is charged.
@@ -147,6 +152,7 @@ async function buyAirtime(uid, { network, amount, phone }) {
     service: SERVICES.AIRTIME,
     amount: purchaseAmount,
     transType: 'Airtime',
+    details: { phone: mobile, network: networkDoc.name },
     prepare: (provider) => ({
       networkId: serviceIdFor(provider.name, 'airtime', networkDoc),
     }),
@@ -180,6 +186,7 @@ async function buyCable(uid, { provider: providerName, planId, smartcard }) {
     service: SERVICES.CABLE,
     amount: plan.price,
     transType: 'Cable',
+    details: { smartcard: String(smartcard), biller: cableDoc.CableName, plan: plan.label },
     prepare: (provider) => ({
       cableId: serviceIdFor(provider.name, 'cable', cableDoc),
       planId: planIdFor(provider.name, 'cable', plan.raw),
@@ -205,6 +212,8 @@ async function buyElectricity(uid, { disco, meterType, meter, amount, phone }) {
     service: SERVICES.ELECTRICITY,
     amount: purchaseAmount,
     transType: 'Electricity',
+    details: { meter: String(meter), meterType: meterType || 'prepaid', disco: discoDoc.Disconame, phone: mobile },
+    detailsFrom: (raw) => ({ token: tokenFrom(raw) }),
     prepare: (provider) => ({
       discoId: serviceIdFor(provider.name, 'electricity', discoDoc),
     }),
@@ -233,6 +242,7 @@ async function buyExam(uid, { examId, quantity }) {
     service: SERVICES.EPIN,
     amount: pin.price,
     transType: 'Epin',
+    details: { exam: examDoc.examName, quantity: pin.quantity },
     prepare: (provider) => ({
       ...assertEpinQuantity(provider, pin.quantity),
       examId: serviceIdFor(provider.name, 'epin', examDoc),
@@ -261,6 +271,7 @@ async function buyBetting(uid, { bookmaker, customerId, amount }) {
     service: SERVICES.BETTING,
     amount: purchaseAmount,
     transType: 'Betting',
+    details: { bookmaker: doc.name, customerId: account },
     prepare: (provider) => ({ serviceId: serviceIdFor(provider.name, 'betting', doc) }),
     invoke: (p, ids) =>
       p.buyBetting({ serviceId: ids.serviceId, customerId: account, amount: purchaseAmount, transref }),

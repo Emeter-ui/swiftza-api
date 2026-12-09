@@ -37,7 +37,7 @@ function FinanceClient() {
   // transaction. Replaces the old CheckBalance -> DeductBalance -> WalletUpdate
   // sequence, which had a read-modify-write race (two concurrent requests could
   // both pass the check and overdraw) and no idempotency (a retry re-purchased).
-  this.reserveFunds = async ({ uid, amount, transref, channel, createdAt }) => {
+  this.reserveFunds = async ({ uid, amount, transref, channel, createdAt, details = null }) => {
     // Coerced once up front so a numeric transref (e.g. 123456) and its string
     // form ("123456") always resolve to the same _id -- otherwise a retry sent
     // as a different JS type would miss the duplicate guard and double-spend.
@@ -70,6 +70,7 @@ function FinanceClient() {
             channel,
             amount,
             transref,
+            ...(details && Object.keys(details).length ? { details } : {}),
             createdAt: createdAt ?? null,
             status: STATUS.PENDING,
             validate: false,
@@ -277,6 +278,20 @@ function FinanceClient() {
         );
       }
 
+      // The customer-facing row still says "-Pending"; make it say what the
+      // ruling decided, so the receipt is not stuck on pending forever.
+      const tx = await collection(TRANSACTIONS).findOne({ _id: transref }, { session });
+      if (tx) {
+        const base = String(tx.transType || row.channel || 'Purchase').replace(/-(Reversed|Pending)$/i, '');
+        await collection(TRANSACTIONS).updateOne(
+          { _id: transref },
+          decision === 'settle'
+            ? { $set: { status: STATUS.SUCCESS, transType: base, resolvedAt: new Date() } }
+            : { $set: { status: 'failed', transType: `${base}-Reversed`, message: note, reversedAt: new Date() } },
+          { session }
+        );
+      }
+
       await audit.record(
         {
           action: 'requery.resolve', adminUid: actor, targetUid: row.uid,
@@ -289,7 +304,76 @@ function FinanceClient() {
     });
   };
 
-  this.recordTransaction = async ({ uid, transref, transType, amount, result }) => {
+  // An operator refund of a purchase the provider failed or reversed AFTER we
+  // recorded it -- e.g. PayBeta reporting delivered, then reversing the
+  // airtime later. resolveRequery only accepts held rows, so a purchase
+  // already settled as success had no way back to the customer.
+  //
+  // Accepts a purchase debit that is settled (success) or held (requery);
+  // refuses one still in flight (pending -- its own request will settle it)
+  // and one already reversed, so a double-click cannot refund twice. The
+  // customer-facing TRANSACTIONS row is marked failed in the same
+  // transaction, so the app stops showing a delivered purchase.
+  this.adminReverse = async ({ transref, adminUid, reason, providerStatus = null }) => {
+    transref = String(transref);
+    const note = typeof reason === 'string' ? reason.trim() : '';
+    if (!note) throw validationFailed('A reason is required to reverse a transaction');
+    if (note.length > 500) throw validationFailed('Reason must be 500 characters or fewer');
+    const actor = typeof adminUid === 'string' ? adminUid.trim() : '';
+    if (!actor) throw validationFailed('A reversal must record the admin who made it');
+
+    return inTransaction(async (session) => {
+      const row = await collection(WALLET).findOne({ _id: transref }, { session });
+      if (!row) return { changed: false, reason: 'not-found' };
+      if (row.status === STATUS.REVERSED) return { changed: false, reason: 'already-reversed' };
+      if (row.mode !== 'debit') return { changed: false, reason: 'not-a-purchase' };
+      if (row.status !== STATUS.SUCCESS && row.status !== STATUS.REQUERY) {
+        return { changed: false, reason: 'still-in-flight' };
+      }
+
+      const user = await collection(USERS).findOne({ _id: row.uid }, { session });
+      if (!user) throw userNotFound(row.uid);
+      const amount = Number(row.amount) || 0;
+      const currentBal = Number(user.balance) || 0;
+      const restored = currentBal + amount;
+      const now = new Date();
+
+      await collection(USERS).updateOne({ _id: row.uid }, { $set: { balance: restored } }, { session });
+      await collection(WALLET).updateOne(
+        { _id: transref },
+        {
+          $set: {
+            status: STATUS.REVERSED, validate: true, mode: 'credit-reversal',
+            reversalReason: note, reversedBy: actor, reversedFrom: row.status,
+            prevBal: currentBal, newBal: restored, reversedAt: now,
+          },
+        },
+        { session }
+      );
+
+      const tx = await collection(TRANSACTIONS).findOne({ _id: transref }, { session });
+      if (tx) {
+        const base = String(tx.transType || row.channel || 'Purchase').replace(/-(Reversed|Pending)$/i, '');
+        await collection(TRANSACTIONS).updateOne(
+          { _id: transref },
+          { $set: { status: 'failed', transType: `${base}-Reversed`, message: note, reversedAt: now } },
+          { session }
+        );
+      }
+
+      await audit.record(
+        {
+          action: 'transaction.reverse', adminUid: actor, targetUid: row.uid,
+          details: { transref, amount, reason: note, from: row.status, providerStatus, prevBal: currentBal, newBal: restored },
+        },
+        session
+      );
+
+      return { changed: true, status: STATUS.REVERSED, restored, from: row.status };
+    });
+  };
+
+  this.recordTransaction = async ({ uid, transref, transType, amount, result, details = null }) => {
     transref = String(transref);
     // Extracted by the adapter, not here: provider-specific response shapes
     // stay behind the adapter contract. Absent stays null -- 0 is a real
@@ -312,6 +396,11 @@ function FinanceClient() {
         message: result.message ?? null,
         providerReference: result.reference ?? null,
         provider: result.provider ?? null,
+        // The id the provider knows this purchase by. Kept for every outcome,
+        // not only held ones, so a purchase recorded as delivered can still
+        // be asked about later (a provider can fail or reverse it afterwards).
+        providerRequestId: result.providerRequestId ?? null,
+        details: details && Object.keys(details).length ? details : null,
         // Stored as their own fields rather than left inside `raw`, which is
         // truncated to 1500 characters: a long provider response would
         // silently drop the commission, and a string inside raw is neither

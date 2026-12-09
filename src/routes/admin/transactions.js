@@ -6,6 +6,10 @@ const { collection } = require('../../services/mongo');
 // hand-synchronised copies drifting apart.
 const { toIso, CREDIT_MODES } = require('../../presenters');
 const { asyncHandler } = require('../../middleware');
+const { finance } = require('../../models/finance');
+const { AppError, validationFailed } = require('../../models/errors');
+const { askProvider } = require('../../models/provider-requery');
+const { detailsFor } = require('../../presenters');
 
 const DEFAULT_PAGE = 50;
 const MAX_PAGE = 200;
@@ -15,16 +19,8 @@ const MAX_PAGE = 200;
 // catastrophically backtracking pattern) and have it run against the collection.
 const PURCHASE_KINDS = ['airtime', 'data', 'cable', 'electricity', 'epin'];
 
-// /buyepin (still mounted) writes transType 'Epins' while /purchases writes
-// 'Epin', so without this the older rows land under a kind no tab renders.
-const KIND_ALIASES = Object.assign(Object.create(null), { epins: 'epin' });
-
-// Matches the customer contract's `transaction` presenter so the two cannot
-// drift: 'Data-Reversed' and 'Data-Pending' both fold to 'data'.
-function purchaseKind(transType) {
-  const raw = String(transType ?? '').split('-')[0].trim().toLowerCase() || null;
-  return raw ? KIND_ALIASES[raw] ?? raw : null;
-}
+// Shared with admin/requery.js via models/provider-requery.js.
+const { purchaseKind } = require('../../models/provider-requery');
 
 // The admin feed spans two collections whose ids are unrelated, so the cursor
 // cannot be an _id. It is the compound {CreatedAt, _id} of the last row, with
@@ -140,6 +136,129 @@ router.get(
       transactions,
       nextCursor: hasMore ? encodeCursor(pageRows[pageRows.length - 1]) : null,
     });
+  })
+);
+
+const parse = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+
+// GET /admin/transactions/:transref -- everything known about one purchase or
+// wallet movement: both ledger rows, who and what it was for, the provider's
+// answers, and the audit trail. Read-only.
+router.get(
+  '/transactions/:transref',
+  asyncHandler(async (req, res) => {
+    const transref = String(req.params.transref);
+    const [wallet, tx] = await Promise.all([
+      collection('WALLETTRANSACTIONS').findOne({ _id: transref }),
+      collection('TRANSACTIONS').findOne({ _id: transref }),
+    ]);
+    if (!wallet && !tx) throw new AppError('NOT_FOUND', 'Transaction not found', 404, { transref });
+
+    const uid = wallet?.uid ?? tx?.uid ?? null;
+    const [owner, trail] = await Promise.all([
+      uid
+        ? collection('USERS').findOne({ _id: uid }, { projection: { username: 1, fullname: 1, email: 1, phone: 1, balance: 1 } })
+        : null,
+      collection('AUDITLOG').find({ transref }).sort({ CreatedAt: 1 }).limit(50).toArray(),
+    ]);
+
+    const isPurchase = wallet?.mode === 'debit' || wallet?.mode === 'credit-reversal' || Boolean(tx);
+    const walletStatus = wallet?.status ?? null;
+
+    res.json({
+      reference: transref,
+      kind: tx ? purchaseKind(tx.transType) : purchaseKind(wallet?.channel) || 'wallet',
+      label: tx?.transType ?? wallet?.channel ?? null,
+      amount: Number(wallet?.amount ?? tx?.amount) || 0,
+      // The wallet row is the money; the purchase row is what the customer sees.
+      status: walletStatus ?? tx?.status ?? null,
+      purchaseStatus: tx?.status ?? null,
+      message: tx?.message ?? null,
+      createdAt: toIso(wallet?.CreatedAt ?? tx?.CreatedAt),
+      user: uid ? {
+        id: uid,
+        username: owner?.username ?? null,
+        fullname: owner?.fullname ?? null,
+        email: owner?.email ?? wallet?.email ?? null,
+        phone: owner?.phone ?? null,
+        balance: owner ? Number(owner.balance) || 0 : null,
+      } : null,
+      details: detailsFor(tx, wallet),
+      provider: tx?.provider ?? null,
+      providerReference: tx?.providerReference ?? null,
+      earning: tx?.providerEarning ?? null,
+      wallet: wallet ? {
+        mode: wallet.mode ?? null,
+        prevBal: Number(wallet.prevBal) || 0,
+        newBal: Number(wallet.newBal) || 0,
+        settledAt: toIso(wallet.settledAt),
+        flaggedAt: toIso(wallet.flaggedAt),
+        requeryReason: wallet.requeryReason ?? null,
+        reversedAt: toIso(wallet.reversedAt),
+        reversalReason: wallet.reversalReason ?? null,
+        reversedBy: wallet.reversedBy ?? null,
+        resolvedReason: wallet.resolvedReason ?? null,
+      } : null,
+      providerResponse: parse(tx?.raw) ?? parse(wallet?.providerResponse),
+      audit: trail.map((a) => ({
+        action: a.action, adminUid: a.adminUid ?? null, reason: a.reason ?? null,
+        decision: a.decision ?? null, at: toIso(a.CreatedAt),
+      })),
+      actions: {
+        requery: isPurchase && Boolean(tx?.provider || wallet?.providerRequestId),
+        reverse: wallet?.mode === 'debit' && (walletStatus === 'success' || walletStatus === 'requery'),
+        settle: walletStatus === 'requery',
+      },
+    });
+  })
+);
+
+// POST /admin/transactions/:transref/requery -- asks the provider that handled
+// the purchase what became of it, whatever our own status says. Evidence
+// only: writes nothing, moves no money.
+router.post(
+  '/transactions/:transref/requery',
+  asyncHandler(async (req, res) => {
+    res.json(await askProvider(req.params.transref));
+  })
+);
+
+// POST /admin/transactions/:transref/reverse -- refunds a settled or held
+// purchase to the customer's wallet, e.g. when the provider reversed it after
+// we recorded it as delivered. The acting admin is req.user.uid, never the body.
+router.post(
+  '/transactions/:transref/reverse',
+  asyncHandler(async (req, res) => {
+    const transref = String(req.params.transref);
+    const { reason, providerStatus } = req.body || {};
+
+    // A guest checkout's money belongs on the guest's card, not in a temp
+    // wallet nobody can spend; those are refunded through the guest-order flow.
+    const guest = await collection('GUESTORDERS').findOne({ purchaseRef: transref }, { projection: { _id: 1 } });
+    if (guest) {
+      throw validationFailed('This purchase was a guest checkout. Refund it from Guest orders instead.', { transref });
+    }
+
+    const result = await finance.adminReverse({
+      transref,
+      reason,
+      adminUid: req.user.uid,
+      providerStatus: typeof providerStatus === 'string' ? providerStatus.slice(0, 40) : null,
+    });
+    if (!result.changed) {
+      const messages = {
+        'not-found': 'Transaction not found',
+        'already-reversed': 'This transaction has already been reversed',
+        'not-a-purchase': 'Only a purchase can be reversed here',
+        'still-in-flight': 'This purchase is still in progress. Try again in a few minutes.',
+      };
+      throw validationFailed(messages[result.reason] || `Cannot reverse: ${result.reason}`, { transref, reason: result.reason });
+    }
+    res.json({ status: result.status, restored: result.restored, from: result.from });
   })
 );
 

@@ -61,7 +61,7 @@ describe('presenters', () => {
     });
     expect(out).toEqual({
       id: 'T1', type: 'Data', kind: 'data', label: 'Data', amount: 280, status: 'success',
-      message: 'ok', reference: 'T1', createdAt: '2026-09-01T08:00:00.000Z',
+      message: 'ok', reference: 'T1', providerReference: null, details: {}, createdAt: '2026-09-01T08:00:00.000Z',
     });
   });
 
