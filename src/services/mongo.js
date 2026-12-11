@@ -40,6 +40,9 @@ const INDEXES = {
   AILOGS: [{ key: { uid: 1, CreatedAt: -1 } }, { key: { CreatedAt: -1 } }, { key: { visitor: 1, CreatedAt: -1 } }, { key: { ip: 1, CreatedAt: -1 } }],
   GUESTORDERS: [{ key: { status: 1, createdAt: -1 } }, { key: { 'guest.email': 1, createdAt: -1 } }, { key: { purchaseRef: 1 } }, { key: { createdAt: -1 } }],
   FUNDINGINTENTS: [{ key: { uid: 1, CreatedAt: -1 } }, { key: { status: 1, CreatedAt: -1 } }],
+  // Live chat: a customer's open chat, the agent inbox, and the wait estimate.
+  SUPPORTCHATS: [{ key: { uid: 1, status: 1, CreatedAt: -1 } }, { key: { status: 1, lastMessageAt: -1 } }, { key: { CreatedAt: -1 } }],
+  SUPPORTMESSAGES: [{ key: { chatId: 1, CreatedAt: 1 } }, { key: { uid: 1 } }],
   DATAPACKS: [{ key: { dataId: 1 } }],
   CABLESPLAN: [{ key: { CableplanID: 1 } }],
   EPIN: [{ key: { examName: 1 } }],

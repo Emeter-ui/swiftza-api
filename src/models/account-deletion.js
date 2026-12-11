@@ -14,6 +14,8 @@ const PERSONAL = [
   ['NOTIFICATIONREADS', (uid) => ({ _id: uid })],
   ['USERNOTIFICATIONS', (uid) => ({ uid })],
   ['AILOGS', (uid) => ({ uid })],
+  ['SUPPORTCHATS', (uid) => ({ uid })],
+  ['SUPPORTMESSAGES', (uid) => ({ uid })],
 ];
 
 // Google Play requires an in-app way to delete an account. Money cannot be

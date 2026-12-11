@@ -45,6 +45,8 @@ const adminAiRoute = require('./routes/admin/ai');
 const aiRoute = require('./routes/ai');
 const cronRoute = require('./routes/cron');
 const notificationsRoute = require('./routes/notifications');
+const supportRoute = require('./routes/support');
+const adminSupportRoute = require('./routes/admin/support');
 const pinRoute = require('./routes/pin');
 const { requirePin } = require('./middleware/pin');
 const otpRoute  = require('./routes/otp');
@@ -132,6 +134,7 @@ app.use('/', waitlistRoute);
 app.use('/', referralsRoute);
 app.use('/', pinRoute);
 app.use('/', notificationsRoute);
+app.use('/', supportRoute);
 
 // --- Admin. requireAdmin re-reads the role from the database rather than
 // trusting the JWT claim, so revoking an admin takes effect immediately.
@@ -148,6 +151,7 @@ app.use('/admin', requireAdmin, adminImportRoute);
 app.use('/admin', requireAdmin, adminWaitlistRoute);
 app.use('/admin', requireAdmin, adminFeesRoute);
 app.use('/admin', requireAdmin, adminAiRoute);
+app.use('/admin', requireAdmin, adminSupportRoute);
 app.use('/admin', requireAdmin, adminGuestOrdersRoute);
 app.use('/admin', requireAdmin, adminReferralsRoute);
 
