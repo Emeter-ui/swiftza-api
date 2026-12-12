@@ -172,6 +172,7 @@ describe('Swiftza AI', () => {
       await catalogRepo.insertMany('CABLESPLAN', [{ _id: 'gotv-max', category: 'gotv', CableplanName: 'GOtv Max', amount: 6000 }]);
       await catalogRepo.insertMany('ELECTRICITY', [{ _id: 'disco-ie', Disconame: 'Ikeja Electric' }]);
       await catalogRepo.insertMany('EPIN', [{ _id: 'exam-waec', examName: 'WAEC', amount: 3500 }]);
+      await catalogRepo.insertMany('BETTING', [{ _id: 'bet-sporty', name: 'SportyBet' }, { _id: 'bet-off', name: 'Bet9ja', active: false }]);
     });
     // A fresh account per message keeps clear of the per-user burst limit;
     // 'u1' means a funded wallet and 'u2' a ₦10 one.
@@ -211,8 +212,16 @@ describe('Swiftza AI', () => {
       expect(exam.widget).toEqual({ type: 'buy', service: 'exam', examId: 'exam-waec', quantity: 2 });
     });
 
+    it('opens a betting card with the bookmaker, account and amount checked', async () => {
+      const w = (await ask('u1', 'fund my sportybet 12345 with 2k', { reply: 'ok', widget: { type: 'buy', service: 'betting', bookmaker: 'sporty bet', customerId: '12345', amount: '2,000' } })).widget;
+      expect(w).toEqual({ type: 'buy', service: 'betting', bookmakerId: 'bet-sporty', customerId: '12345', amount: 2000 });
+      // An inactive bookmaker, a junk ID and an amount under the minimum are left for the card to ask.
+      const off = (await ask('u1', 'fund bet9ja', { reply: 'ok', widget: { type: 'buy', service: 'betting', bookmaker: 'Bet9ja', customerId: '<x>', amount: 50 } })).widget;
+      expect(off).toEqual({ type: 'buy', service: 'betting' });
+    });
+
     it('opens the service picker for an unknown or missing service, and ignores junk', async () => {
-      expect((await ask('u1', 'pay a bill', { reply: 'ok', widget: { type: 'buy', service: 'betting' } })).widget).toEqual({ type: 'buy' });
+      expect((await ask('u1', 'pay a bill', { reply: 'ok', widget: { type: 'buy', service: 'flights' } })).widget).toEqual({ type: 'buy' });
       expect((await ask('u1', 'hi', { reply: 'ok', widget: { type: 'transfer', amount: 5000 } })).widget).toBeNull();
     });
 

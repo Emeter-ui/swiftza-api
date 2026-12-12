@@ -24,10 +24,10 @@ function widgetRules(settings, ctx, lowBalance) {
   ];
   if (canBuy) {
     lines.push(
-      '- Purchase card: {"type":"buy","service":"airtime|data|cable|electricity|exam", plus any of: "network" (name), "phone" (11 digits), "amount" (whole naira, airtime/electricity), "planId" (data or cable planId from CATALOG), "planType" (data), "provider" (cable provider or exam name), "smartcard", "disco" (name), "meterType" ("prepaid"|"postpaid"), "meter", "quantity" (exam pins, 1-10)}.',
+      '- Purchase card: {"type":"buy","service":"airtime|data|cable|electricity|exam|betting", plus any of: "network" (name), "phone" (11 digits), "amount" (whole naira, airtime/electricity), "planId" (data or cable planId from CATALOG), "planType" (data), "provider" (cable provider or exam name), "smartcard", "disco" (name), "meterType" ("prepaid"|"postpaid"), "meter", "quantity" (exam pins, 1-10), "bookmaker" (betting, name from CATALOG), "customerId" (betting account / user ID)}. For betting, "amount" is whole naira too.',
       '- If they want to pay for something but did not say what, use {"type":"buy"} with no service; the card shows every service.',
       `- Their own phone number is ${ctx.phone || 'unknown'}; use it as "phone" when they say "my number" or "my line".`,
-      '- Betting wallet funding is not available yet; say so briefly.',
+      '- Betting wallet funding IS available: use service "betting". The card checks the account name with the bookmaker before payment. Only bookmakers listed in CATALOG can be funded; if they name another, say it is not supported yet and list the ones that are.',
     );
   }
   if (canFund) {
@@ -58,7 +58,7 @@ function visitorRules(settings) {
       ? `- If they wanted to buy or top up, keep it in the card as "then", using the same shape a signed-in customer would get, e.g. {"type":"auth","mode":"login","then":{"type":"buy","service":"data","network":"MTN","planId":"<from CATALOG>"}} or "then":{"type":"fund_wallet","amount":5000}. It opens automatically after they sign in.`
       : '- Do not add "then".',
     settings.guestQuickBuyEnabled && groups.includes('purchases')
-      ? `- The sign-in card also lets them pay for one bill as a guest, by card, with no account (up to ${naira(settings.guestMaxOrder)}). Mention it when they just want a quick top-up or data. Guests cannot fund a wallet.`
+      ? `- The sign-in card also lets them pay for one bill as a guest, by card, with no account (up to ${naira(settings.guestMaxOrder)}). Mention it when they just want a quick top-up or data. Guests cannot fund a wallet or a betting account; those need an account.`
       : '',
     '- Never ask for or accept passwords, PINs or card details in the chat. If they type one, tell them not to share it and to use the card instead, and never repeat it.',
   ].filter(Boolean).join('\n');

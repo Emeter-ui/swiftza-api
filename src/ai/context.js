@@ -134,14 +134,15 @@ async function lookupReferences(uid, text) {
 // widget validator (ai/widgets.js) must see the same data.
 async function loadCatalog() {
   const safe = (p) => p.catch(() => []);
-  const [networks, plans, cables, cablePlans, discos, exams] = await Promise.all([
+  const [networks, plans, cables, cablePlans, discos, exams, bookmakers] = await Promise.all([
     safe(catalogRepo.list('NETWORKS')), safe(catalogRepo.list('DATAPACKS')), safe(catalogRepo.list('CABLES')),
     safe(catalogRepo.list('CABLESPLAN')), safe(catalogRepo.list('ELECTRICITY')), safe(catalogRepo.list('EPIN')),
+    safe(catalogRepo.list('BETTING')),
   ]);
-  return { networks, plans, cables, cablePlans, discos, exams };
+  return { networks, plans, cables, cablePlans, discos, exams, bookmakers };
 }
 
-function catalogBlock({ networks, plans, cables, cablePlans, discos, exams }) {
+function catalogBlock({ networks, plans, cables, cablePlans, discos, exams, bookmakers = [] }) {
   const active = (d) => d.active !== false;
   const netName = new Map(networks.map((n) => [String(n.docid), n.name]));
   const lines = [];
@@ -153,6 +154,7 @@ function catalogBlock({ networks, plans, cables, cablePlans, discos, exams }) {
   if (cp.length) lines.push(`Cable plans:\n  ${cp.join('\n  ')}`);
   lines.push(`Electricity discos: ${discos.filter(active).map((d) => d.Disconame).join(', ') || 'none'}`);
   lines.push(`Exam pins: ${exams.filter(active).map((e) => `${e.examName} ${naira(parsePrice(e.amount))} each`).join(', ') || 'none'}`);
+  lines.push(`Betting bookmakers (wallet funding, customer chooses the amount): ${bookmakers.filter(active).map((b) => b.name).join(', ') || 'none'}`);
   return lines.join('\n');
 }
 

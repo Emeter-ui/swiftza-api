@@ -5,7 +5,8 @@ const { optionalInt } = require('../config/env');
 // another screen:
 //
 //   { type: 'buy', service?, networkId?, planId?, planType?, phone?, amount?,
-//     providerId?, smartcard?, discoId?, meterType?, meter?, examId?, quantity? }
+//     providerId?, smartcard?, discoId?, meterType?, meter?, examId?, quantity?,
+//     bookmakerId?, customerId? }
 //   { type: 'fund_wallet', amount?, reason?, then?: <buy widget> }
 //   { type: 'auth', mode: 'login' | 'register', then?: <buy or fund widget> }
 //     (signed-out visitors only: sign in, then carry on with `then`)
@@ -16,7 +17,7 @@ const { optionalInt } = require('../config/env');
 // the card simply asks the customer for it. Prices are never taken from the
 // model; the card shows catalog prices and the purchase routes charge them.
 
-const SERVICES = ['airtime', 'data', 'cable', 'electricity', 'exam'];
+const SERVICES = ['airtime', 'data', 'cable', 'electricity', 'exam', 'betting'];
 
 // The same bounds the purchase routes enforce (models/catalog.js). Airtime
 // starts at ₦100 because that is the smallest amount the app offers.
@@ -24,10 +25,12 @@ const AIRTIME_MIN = Math.max(100, optionalInt('AIRTIME_MIN_AMOUNT', 50));
 const AIRTIME_MAX = optionalInt('AIRTIME_MAX_AMOUNT', 50000);
 const ELECTRICITY_MIN = optionalInt('ELECTRICITY_MIN_AMOUNT', 500);
 const ELECTRICITY_MAX = optionalInt('ELECTRICITY_MAX_AMOUNT', 100000);
+const BETTING_MIN = optionalInt('BETTING_MIN_AMOUNT', 100);
+const BETTING_MAX = optionalInt('BETTING_MAX_AMOUNT', 100000);
 
 // Matches the wording of what customers ask for, so a vague message still
 // gets the top-up card in low-balance mode when the model forgets to add it.
-const PURCHASE_INTENT = /\b(buy|recharge|top ?up|topup|fund|add money|deposit|load|airtime|data|bundle|pay|renew|subscri\w*|dstv|gotv|startimes|electric\w*|light|meter|token|waec|neco|jamb|exam)\b/i;
+const PURCHASE_INTENT = /\b(buy|recharge|top ?up|topup|fund|add money|deposit|load|airtime|data|bundle|pay|renew|subscri\w*|dstv|gotv|startimes|electric\w*|light|meter|token|waec|neco|jamb|exam|bet\w*|sportybet|bet9ja|1xbet|nairabet|merrybet|msport|bookmaker)\b/i;
 
 // For visitors, the sign-in card is added when they clearly want to do
 // something on an account. Price questions ("how much is MTN 1GB?") are not
@@ -127,6 +130,14 @@ function buyWidget(raw, catalog) {
     set('quantity', wholeNaira(raw.quantity, 1, 10));
   }
 
+  if (service === 'betting') {
+    const bookmaker = matchByName(catalog.bookmakers, 'name', raw.bookmaker ?? raw.provider);
+    if (bookmaker) set('bookmakerId', String(bookmaker.docid));
+    const account = String(raw.customerId ?? raw.userId ?? '').trim();
+    if (/^[A-Za-z0-9_-]{3,30}$/.test(account)) set('customerId', account);
+    set('amount', wholeNaira(raw.amount, BETTING_MIN, BETTING_MAX));
+  }
+
   return out;
 }
 
@@ -212,5 +223,5 @@ function shorten(text, max = 320) {
 
 module.exports = {
   sanitize, buyWidget, fundWidget, shorten, matchByName,
-  SERVICES, AIRTIME_MIN, AIRTIME_MAX, ELECTRICITY_MIN, ELECTRICITY_MAX,
+  SERVICES, AIRTIME_MIN, AIRTIME_MAX, ELECTRICITY_MIN, ELECTRICITY_MAX, BETTING_MIN, BETTING_MAX,
 };
