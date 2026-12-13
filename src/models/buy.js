@@ -3,6 +3,7 @@ const { getDataPlan, cablePlanFrom, getEpin, validateAirtimeAmount, validateElec
 const { resolveNetwork, resolveCable, resolveDisco, resolveBetting } = require('./resolve');
 const catalogRepo = require('../repositories/catalog');
 const { purchaseReference } = require('./reference');
+const promo = require('./promo');
 const { validationFailed } = require('./errors');
 const { SERVICES } = require('../providers/contract');
 const { getProvider } = require('../providers');
@@ -103,27 +104,34 @@ async function price(service, body = {}) {
   }
 }
 
-async function buyData(uid, { planId, network, phone }) {
+async function buyData(uid, { planId, network, phone, promoCode }) {
   const mobile = requirePhone(phone);
 
   // Resolved before any money moves, so a bad name is a clean 422.
   const { doc: networkDoc } = await resolveNetwork(network);
   // Price and provider plan id come from the catalog, never the request body.
   const plan = await getDataPlan({ docid: planId });
+  // A promo code only ever lowers the price, and its price comes from the
+  // PROMOCODES row for this exact plan (models/promo.js).
+  const promoted = promoCode
+    ? await promo.quote({ code: promoCode, service: 'data', planId: plan.raw.docid ?? planId, listPrice: plan.price })
+    : null;
+  if (promoted) await promo.claim(promoted.code);
   const transref = purchaseReference();
 
-  return execute({
+  const run = () => execute({
     uid,
     transref,
     channel: 'Data',
     createdAt: new Date().toISOString(),
     service: SERVICES.DATA,
-    amount: plan.price,
+    amount: promoted ? promoted.price : plan.price,
     transType: 'Data',
     details: {
       phone: mobile,
       network: networkDoc.name,
       plan: [plan.raw.Size, plan.raw.planType, plan.raw.Validity].filter(Boolean).join(' · '),
+      ...(promoted ? { promoCode: promoted.code, listPrice: promoted.listPrice, discount: promoted.discount } : {}),
     },
     // Ids are picked against the provider instance that will actually be
     // invoked, before reserveFunds, so a catalog row missing that provider's
@@ -135,6 +143,18 @@ async function buyData(uid, { planId, network, phone }) {
     invoke: (provider, ids) =>
       provider.buyData({ networkId: ids.networkId, phone: mobile, planId: ids.planId, transref }),
   });
+
+  if (!promoted) return run();
+  // A purchase that never happened, or was refunded, gives the use back.
+  let result;
+  try {
+    result = await run();
+  } catch (err) {
+    await promo.release(promoted.code).catch(() => {});
+    throw err;
+  }
+  if (result?.status === 'error') await promo.release(promoted.code).catch(() => {});
+  return result;
 }
 
 async function buyAirtime(uid, { network, amount, phone }) {

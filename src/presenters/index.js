@@ -113,6 +113,7 @@ function transactionKind(transType) {
 const DETAIL_KEYS = [
   'phone', 'network', 'plan', 'smartcard', 'biller', 'meter', 'meterType',
   'disco', 'token', 'units', 'exam', 'quantity', 'bookmaker', 'customerId', 'customerName',
+  'promoCode', 'listPrice',
 ];
 
 const RAW_FALLBACKS = {
