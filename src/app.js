@@ -39,6 +39,7 @@ const adminAtcOrdersRoute = require('./routes/admin/atc-orders');
 const adminProviderCatalogRoute = require('./routes/admin/provider-catalog');
 const adminEarningsRoute = require('./routes/admin/earnings');
 const adminImportRoute = require('./routes/admin/import');
+const adminFundingRoute = require('./routes/admin/funding');
 const adminWaitlistRoute = require('./routes/admin/waitlist');
 const adminFeesRoute = require('./routes/admin/fees');
 const adminAiRoute = require('./routes/admin/ai');
@@ -154,6 +155,7 @@ app.use('/admin', requireAdmin, adminAiRoute);
 app.use('/admin', requireAdmin, adminSupportRoute);
 app.use('/admin', requireAdmin, adminGuestOrdersRoute);
 app.use('/admin', requireAdmin, adminReferralsRoute);
+app.use('/admin', requireAdmin, adminFundingRoute);
 
 app.use(notFound);
 app.use(errorHandler);
